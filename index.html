@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spider-Man: Balanceo Callejero</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0d1117;
+            font-family: 'Arial Black', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            color: #fff;
+        }
+        h1 {
+            color: #e23636;
+            text-shadow: 2px 2px 0 #506784, -2px -2px 0 #000;
+            margin-bottom: 10px;
+            font-size: 2.5rem;
+            text-align: center;
+        }
+        #info {
+            font-size: 1.2rem;
+            margin-bottom: 15px;
+            color: #506784;
+        }
+        #gameContainer {
+            position: relative;
+            border: 4px solid #e23636;
+            box-shadow: 0 0 20px rgba(226, 54, 54, 0.5);
+            background: linear-gradient(to bottom, #0b1d3a, #1a365d);
+        }
+        canvas {
+            display: block;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+        .btn {
+            background: #e23636;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1.5rem;
+            font-family: inherit;
+            cursor: pointer;
+            border-radius: 5px;
+            box-shadow: 0 5px 0 #b31e1e;
+            pointer-events: auto;
+            transition: 0.1s;
+        }
+        .btn:active {
+            transform: translateY(5px);
+            box-shadow: 0 0px 0 #b31e1e;
+        }
+        #gameOverScreen {
+            display: none;
+            background: rgba(0, 0, 0, 0.8);
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        #gameOverScreen h2 {
+            color: #e23636;
+            font-size: 3rem;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>SPIDER-MAN</h1>
+    <div id="info">Mantén presionado [ESPACIO] o clic para lanzar telaraña y subir</div>
+
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+        
+        <div id="ui-layer">
+            <div id="gameOverScreen">
+                <h2>FIN DEL JUEGO</h2>
+                <p id="finalScore" style="font-size: 1.5rem; margin-bottom: 20px;">Puntuación: 0</p>
+                <button class="btn" onclick="resetGame()">REINTENTAR</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const gameOverScreen = document.getElementById("gameOverScreen");
+        const finalScoreText = document.getElementById("finalScore");
+
+        // Estado del juego
+        let gameActive = true;
+        let score = 0;
+        let speed = 4;
+
+        // Propiedades de Spider-Man
+        const spidey = {
+            x: 150,
+            y: 200,
+            radius: 18,
+            velocity: 0,
+            gravity: 0.4,
+            isWebbing: false,
+            webTargetX: 0,
+            webTargetY: 0
+        };
+
+        // Obstáculos y fondo
+        let obstacles = [];
+        let buildings = [];
+        let frameCount = 0;
+
+        // Captura de controles
+        function startWeb(e) {
+            if (e.code === "Space" || e.type === "mousedown" || e.type === "touchstart") {
+                if (!gameActive) return;
+                spidey.isWebbing = true;
+                // La telaraña se ancla un poco más adelante en el techo ficticio
+                spidey.webTargetX = spidey.x + 120;
+                spidey.webTargetY = 0;
+            }
+        }
+
+        function endWeb(e) {
+            if (e.code === "Space" || e.type === "mouseup" || e.type === "touchend") {
+                spidey.isWebbing = false;
+            }
+        }
+
+        window.addEventListener("keydown", startWeb);
+        window.addEventListener("keyup", endWeb);
+        canvas.addEventListener("mousedown", startWeb);
+        window.addEventListener("mouseup", endWeb);
+        canvas.addEventListener("touchstart", startWeb);
+        window.addEventListener("touchend", endWeb);
+
+        // Inicializar edificios de fondo decorativos
+        for (let i = 0; i < 10; i++) {
+            buildings.push({
+                x: i * 100,
+                width: 80 + Math.random() * 40,
+                height: 150 + Math.random() * 200,
+                color: `rgba(20, 30, 55, ${0.3 + Math.random() * 0.4})`
+            });
+        }
+
+        function spawnObstacle() {
+            const type = Math.random() > 0.5 ? "drone" : "building_top";
+            if (type === "drone") {
+                obstacles.push({
+                    x: canvas.width,
+                    y: 80 + Math.random() * 200,
+                    width: 35,
+                    height: 25,
+                    type: "drone"
+                });
+            } else {
+                obstacles.push({
+                    x: canvas.width,
+                    y: canvas.height - 120,
+                    width: 50,
+                    height: 120,
+                    type: "structure"
+                });
+            }
+        }
+
+        function drawSpiderMan() {
+            // Dibujar línea de telaraña si está activa
+            if (spidey.isWebbing) {
+                ctx.beginPath();
+                ctx.moveTo(spidey.x, spidey.y);
+                ctx.lineTo(spidey.webTargetX, spidey.webTargetY);
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                
+                // Efecto de brillo de la telaraña
+                ctx.strokeStyle = "#00bcd4";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // Traje - Cuerpo/Máscara (Círculo estilizado)
+            ctx.beginPath();
+            ctx.arc(spidey.x, spidey.y, spidey.radius, 0, Math.PI * 2);
+            ctx.fillStyle = "#e23636"; // Rojo Spider-Man
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#000";
+            ctx.stroke();
+
+            // Detalles del traje (Azul en los costados simulado)
+            ctx.beginPath();
+            ctx.arc(spidey.x, spidey.y, spidey.radius - 4, 0.2 * Math.PI, 0.8 * Math.PI);
+            ctx.strokeStyle = "#1b4ed8"; // Azul oscuro
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            // Ojos de la máscara (Triángulos blancos con borde negro)
+            ctx.fillStyle = "#fff";
+            // Ojo izquierdo
+            ctx.beginPath();
+            ctx.moveTo(spidey.x - 10, spidey.y - 4);
+            ctx.lineTo(spidey.x - 2, spidey.y - 6);
+            ctx.lineTo(spidey.x - 4, spidey.y + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Ojo derecho
+            ctx.beginPath();
+            ctx.moveTo(spidey.x + 10, spidey.y - 4);
+            ctx.lineTo(spidey.x + 2, spidey.y - 6);
+            ctx.lineTo(spidey.x + 4, spidey.y + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            frameCount++;
+            
+            // Dificultad progresiva
+            if (frameCount % 500 === 0) speed += 0.5;
+
+            // Física de Spider-man
+            if (spidey.isWebbing) {
+                // Impulso hacia arriba simulando péndulo de telaraña
+                spidey.velocity -= 0.85; 
+                // La telaraña se mueve hacia atrás conforme avanza el mapa
+                spidey.webTargetX -= speed;
+            } else {
+                spidey.velocity += spidey.gravity;
+            }
+
+            spidey.y += spidey.velocity;
+
+            // Límites de pantalla (Evitar salirse o caer al vacío)
+            if (spidey.y - spidey.radius < 0) {
+                spidey.y = spidey.radius;
+                spidey.velocity = 0;
+            }
+            if (spidey.y + spidey.radius > canvas.height) {
+                endGame();
+            }
+
+            // Mover y dibujar fondo
+            buildings.forEach(b => {
+                b.x -= speed * 0.3; // Efecto parallax lento
+                if (b.x + b.width < 0) {
+                    b.x = canvas.width + Math.random() * 50;
+                }
+                ctx.fillStyle = b.color;
+                ctx.fillRect(b.x, canvas.height - b.height, b.width, b.height);
+            });
+
+            // Controlar obstáculos
+            if (frameCount % 90 === 0) {
+                spawnObstacle();
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= speed;
+
+                // Dibujar obstáculos según su tipo
+                if (obs.type === "drone") {
+                    // Cuerpo del Drone de Mysterio
+                    ctx.fillStyle = "#4b5563";
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                    // Detalles del drone
+                    ctx.fillStyle = "#9ca3af";
+                    ctx.fillRect(obs.x + 5, obs.y + 5, obs.width - 10, obs.height - 10);
+                } else {
+                    // Edificio o estructura
+                    ctx.fillStyle = "#374151";
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                }
+            }
+        }
+s
